@@ -243,66 +243,101 @@ function newMode2(){
 function speakTarget(){
   const h=target2.h, m=target2.m;
   const spoken=m===0?`${h} giờ`:`${h} giờ ${m} phút`;
-  // Google Translate Text-to-Speech online. Endpoint không yêu cầu API key,
-  // nhưng là dịch vụ không chính thức và có thể thay đổi giới hạn truy cập.
-  const url="https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q="+encodeURIComponent(spoken);
-  const audio=new Audio(url);
-  audio.play().catch(()=>{document.getElementById("feedback2").textContent="Không phát được âm thanh. Kiểm tra kết nối Internet rồi thử lại.";});
+  speakVietnamese(spoken);
 }
 
+
 let guideAudio = null;
-let guideQueue = [];
+let speechToken = 0;
+
+function stopVietnameseSpeech(){
+  speechToken++;
+  if("speechSynthesis" in window){
+    window.speechSynthesis.cancel();
+  }
+  if(guideAudio){
+    guideAudio.pause();
+    guideAudio.src = "";
+    guideAudio = null;
+  }
+}
+
+function playGoogleTTS(text, token){
+  const url =
+    "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q=" +
+    encodeURIComponent(text);
+
+  const audio = new Audio(url);
+  guideAudio = audio;
+  audio.volume = 1;
+
+  audio.onended = function(){
+    if(token === speechToken) guideAudio = null;
+  };
+  audio.onerror = function(){
+    if(token !== speechToken) return;
+    guideAudio = null;
+    alert("Không tải được âm thanh. Hãy kiểm tra kết nối mạng hoặc quyền phát âm thanh của trình duyệt.");
+  };
+
+  const result = audio.play();
+  if(result && typeof result.catch === "function"){
+    result.catch(function(){
+      if(token !== speechToken) return;
+      guideAudio = null;
+      alert("Trình duyệt đang chặn âm thanh. Hãy kiểm tra biểu tượng loa, âm lượng tab và thử bấm lại nút nghe.");
+    });
+  }
+}
+
+function speakVietnamese(text){
+  const cleanText = String(text || "").trim();
+  if(!cleanText) return;
+
+  stopVietnameseSpeech();
+  const token = speechToken;
+
+  // Dùng giọng đọc tiếng Việt tích hợp trong hệ điều hành/trình duyệt.
+  if("speechSynthesis" in window && "SpeechSynthesisUtterance" in window){
+    const synth = window.speechSynthesis;
+    const voices = synth.getVoices();
+    const viVoice = voices.find(v => /^vi([_-]|$)/i.test(v.lang));
+
+    if(viVoice){
+      const utterance = new SpeechSynthesisUtterance(cleanText);
+      utterance.lang = "vi-VN";
+      utterance.voice = viVoice;
+      utterance.rate = 0.9;
+      utterance.pitch = 1;
+      utterance.volume = 1;
+
+      utterance.onerror = function(){
+        if(token === speechToken){
+          playGoogleTTS(cleanText, token);
+        }
+      };
+
+      synth.speak(utterance);
+      return;
+    }
+  }
+
+  // Không có giọng tiếng Việt: dùng dịch vụ đọc dự phòng.
+  playGoogleTTS(cleanText, token);
+}
 
 function speakFeedback(feedbackId){
   const feedback = document.getElementById(feedbackId);
-  if(!feedback || !feedback.textContent.trim()){
-    return;
-  }
+  if(!feedback || !feedback.textContent.trim()) return;
 
-  // Dừng phần đọc trước đó nếu bé bấm loa lần nữa.
-  if(guideAudio){
-    guideAudio.pause();
-    guideAudio = null;
-  }
-
-  // Tách thành câu ngắn để tránh giới hạn độ dài của Google TTS.
   const text = feedback.innerText
-    .replace(/\\s*[-–]\\s*/g, ", ")
-    .replace(/\\s+/g, " ")
+    .replace(/\s*[-–]\s*/g, ", ")
+    .replace(/\s+/g, " ")
     .trim();
 
-  guideQueue = text.match(/[^.!?]+[.!?]?/g)
-    .map(sentence => sentence.trim())
-    .filter(Boolean);
-
-  playNextGuideSentence();
+  speakVietnamese(text);
 }
 
-function playNextGuideSentence(){
-  if(guideQueue.length === 0){
-    guideAudio = null;
-    return;
-  }
-
-  const sentence = guideQueue.shift();
-  const url =
-    "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q=" +
-    encodeURIComponent(sentence);
-
-  guideAudio = new Audio(url);
-  guideAudio.onended = playNextGuideSentence;
-  guideAudio.onerror = function(){
-    guideAudio = null;
-    guideQueue = [];
-    alert("Không phát được âm thanh. Bé hãy kiểm tra kết nối Internet nhé!");
-  };
-
-  guideAudio.play().catch(function(){
-    guideAudio = null;
-    guideQueue = [];
-    alert("Không phát được âm thanh. Bé hãy kiểm tra kết nối Internet nhé!");
-  });
-}
 
 function pointerAngle(evt,svg){
   const p=svg.createSVGPoint();p.x=evt.clientX;p.y=evt.clientY;
